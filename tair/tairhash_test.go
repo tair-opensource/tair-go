@@ -271,6 +271,81 @@ func (suite *TairHashTestSuite) TestExHGetAll() {
 	assert.Equal(suite.T(), res, map[string]string{"f1": "v1", "f2": "v2", "f3": "v3"})
 }
 
+func (suite *TairHashTestSuite) TestExHMSetLww() {
+	res, err := suite.tairClient.ExHMSetLww(ctx, "k1",
+		tair.ExHLwwWrite{Field: "f1", Value: "21.5", Version: 20},
+		tair.ExHLwwWrite{Field: "f2", Value: "7", Version: 20},
+	).Result()
+	assert.NoError(suite.T(), err)
+	assert.Equal(suite.T(), res, []int64{1, 1})
+
+	// f1 is offered an older write; f2 a greater value at the same version.
+	res, err = suite.tairClient.ExHMSetLww(ctx, "k1",
+		tair.ExHLwwWrite{Field: "f1", Value: "20.9", Version: 10},
+		tair.ExHLwwWrite{Field: "f2", Value: "8", Version: 20},
+	).Result()
+	assert.NoError(suite.T(), err)
+	assert.Equal(suite.T(), res, []int64{0, 1})
+
+	got, err := suite.tairClient.ExHMGetWithVer(ctx, "k1", "f1", "f2").Result()
+	assert.NoError(suite.T(), err)
+	assert.Equal(suite.T(), got, []interface{}{
+		[]interface{}{"21.5", int64(20)},
+		[]interface{}{"8", int64(20)},
+	})
+}
+
+func (suite *TairHashTestSuite) TestExHDelLww() {
+	res, err := suite.tairClient.ExHMSetLww(ctx, "k1",
+		tair.ExHLwwWrite{Field: "f1", Value: "a", Version: 10},
+		tair.ExHLwwWrite{Field: "f2", Value: "b", Version: 20},
+	).Result()
+	assert.NoError(suite.T(), err)
+	assert.Equal(suite.T(), res, []int64{1, 1})
+
+	res, err = suite.tairClient.ExHDelLww(ctx, "k1",
+		tair.ExHLwwDelete{Field: "f1", Version: 11},
+		tair.ExHLwwDelete{Field: "f2", Version: 15},
+	).Result()
+	assert.NoError(suite.T(), err)
+	assert.Equal(suite.T(), res, []int64{1, 0})
+
+	// A write at the delete's version loses to it.
+	res, err = suite.tairClient.ExHMSetLww(ctx, "k1",
+		tair.ExHLwwWrite{Field: "f1", Value: "late", Version: 11},
+	).Result()
+	assert.NoError(suite.T(), err)
+	assert.Equal(suite.T(), res, []int64{0})
+
+	fields, err := suite.tairClient.ExHKeys(ctx, "k1").Result()
+	assert.NoError(suite.T(), err)
+	assert.Equal(suite.T(), fields, []string{"f2"})
+}
+
+func (suite *TairHashTestSuite) TestExHSync() {
+	miss, err := suite.tairClient.ExHSyncGet(ctx, "k1").Result()
+	assert.NoError(suite.T(), err)
+	assert.Equal(suite.T(), miss, []interface{}{int64(0), []interface{}{}})
+
+	token, err := suite.tairClient.ExHSyncBegin(ctx, "k1").Result()
+	assert.NoError(suite.T(), err)
+	assert.Greater(suite.T(), token, int64(0))
+
+	res, err := suite.tairClient.ExHSync(ctx, "k1", token,
+		tair.ExHLwwWrite{Field: "f1", Value: "21.5", Version: 20},
+	).Result()
+	assert.NoError(suite.T(), err)
+	assert.Equal(suite.T(), res, []int64{1, 0})
+
+	synced, err := suite.tairClient.ExHSyncGet(ctx, "k1", "f1", "missing").Result()
+	assert.NoError(suite.T(), err)
+	assert.Equal(suite.T(), synced, []interface{}{int64(1), []interface{}{"f1", "21.5", int64(20)}})
+
+	// The sync closed the lease, so its token is spent.
+	_, err = suite.tairClient.ExHSync(ctx, "k1", token).Result()
+	assert.ErrorContains(suite.T(), err, "no sync lease")
+}
+
 func TestTairHashTestSuite(t *testing.T) {
 	suite.Run(t, new(TairHashTestSuite))
 }

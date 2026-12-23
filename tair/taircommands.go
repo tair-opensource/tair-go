@@ -127,6 +127,11 @@ type TairCmdable interface {
 	ExHVals(ctx context.Context, key string) *redis.StringSliceCmd
 	ExHGetAll(ctx context.Context, key string) *redis.MapStringStringCmd
 	ExHScan(ctx context.Context, key string, cursor string) *redis.SliceCmd
+	ExHMSetLww(ctx context.Context, key string, writes ...ExHLwwWrite) *redis.IntSliceCmd
+	ExHDelLww(ctx context.Context, key string, deletes ...ExHLwwDelete) *redis.IntSliceCmd
+	ExHSyncGet(ctx context.Context, key string, field ...string) *redis.SliceCmd
+	ExHSyncBegin(ctx context.Context, key string) *redis.IntCmd
+	ExHSync(ctx context.Context, key string, token int64, snapshot ...ExHLwwWrite) *redis.IntSliceCmd
 	// TairRoaring
 	TrSetBit(ctx context.Context, key string, offset int64, value int64) *redis.IntCmd
 	TrSetBits(ctx context.Context, key string, fields ...int64) *redis.IntCmd

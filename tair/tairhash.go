@@ -567,3 +567,84 @@ func (tc tairCmdable) ExHScan(ctx context.Context, key string, cursor string) *r
 	_ = tc(ctx, cmd)
 	return cmd
 }
+
+// ExHLwwWrite is one last-write-wins write: Field takes Value if Version wins.
+type ExHLwwWrite struct {
+	Field   string
+	Value   string
+	Version int64
+}
+
+// ExHLwwDelete is one last-write-wins delete of Field at Version.
+type ExHLwwDelete struct {
+	Field   string
+	Version int64
+}
+
+// ExHMSetLww returns one integer per write, in order: 1 if it landed, 0 if
+// it lost to the field's value or to a delete.
+func (tc tairCmdable) ExHMSetLww(ctx context.Context, key string, writes ...ExHLwwWrite) *redis.IntSliceCmd {
+	a := make([]interface{}, 2)
+	a[0] = "exhmsetlww"
+	a[1] = key
+	for _, w := range writes {
+		a = append(a, w.Field, w.Value, w.Version)
+	}
+	cmd := redis.NewIntSliceCmd(ctx, a...)
+	_ = tc(ctx, cmd)
+	return cmd
+}
+
+// ExHDelLww returns one integer per delete, in order: 1 if the field is
+// deleted at that version, 0 if a newer write keeps it.
+func (tc tairCmdable) ExHDelLww(ctx context.Context, key string, deletes ...ExHLwwDelete) *redis.IntSliceCmd {
+	a := make([]interface{}, 2)
+	a[0] = "exhdellww"
+	a[1] = key
+	for _, d := range deletes {
+		a = append(a, d.Field, d.Version)
+	}
+	cmd := redis.NewIntSliceCmd(ctx, a...)
+	_ = tc(ctx, cmd)
+	return cmd
+}
+
+// ExHSyncGet returns two elements: 1 if the hash is synced and 0 if not, and
+// a flat list of field, value, version, which is empty on a miss.
+func (tc tairCmdable) ExHSyncGet(ctx context.Context, key string, field ...string) *redis.SliceCmd {
+	a := make([]interface{}, 2)
+	a[0] = "exhsyncget"
+	a[1] = key
+	for _, f := range field {
+		a = append(a, f)
+	}
+	cmd := redis.NewSliceCmd(ctx, a...)
+	_ = tc(ctx, cmd)
+	return cmd
+}
+
+// ExHSyncBegin returns the token to pass to ExHSync with a snapshot read
+// after this call.
+func (tc tairCmdable) ExHSyncBegin(ctx context.Context, key string) *redis.IntCmd {
+	a := make([]interface{}, 2)
+	a[0] = "exhsyncbegin"
+	a[1] = key
+	cmd := redis.NewIntCmd(ctx, a...)
+	_ = tc(ctx, cmd)
+	return cmd
+}
+
+// ExHSync returns two integers: how many snapshot fields landed and how many
+// fields it removed.
+func (tc tairCmdable) ExHSync(ctx context.Context, key string, token int64, snapshot ...ExHLwwWrite) *redis.IntSliceCmd {
+	a := make([]interface{}, 3)
+	a[0] = "exhsync"
+	a[1] = key
+	a[2] = token
+	for _, w := range snapshot {
+		a = append(a, w.Field, w.Value, w.Version)
+	}
+	cmd := redis.NewIntSliceCmd(ctx, a...)
+	_ = tc(ctx, cmd)
+	return cmd
+}
